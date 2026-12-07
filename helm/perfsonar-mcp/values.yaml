@@ -58,8 +58,13 @@ config:
   lookupServiceUrl: "http://35.223.142.206:8090/lookup"
   pschedulerUrl: "" # Defaults to https://{perfsonarHost}/pscheduler
 
-# Environment variables from secrets
+# Environment variables from configuration and secrets
 env:
+  - name: PERFSONAR_MCP_AUTH_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: perfsonar-mcp-auth
+        key: PERFSONAR_MCP_AUTH_TOKEN
   - name: PERFSONAR_HOST
     valueFrom:
       configMapKeyRef:

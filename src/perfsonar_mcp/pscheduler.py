@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from .tls import tls_verify
 from .types import (
     LatencyTestSpec,
     PSchedulerResult,
@@ -56,7 +57,7 @@ class PSchedulerClient:
         self.client = httpx.AsyncClient(
             timeout=60.0,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
-            verify=False,
+            verify=tls_verify(),
         )
 
     def _trusted_url(self, url: str) -> str:
