@@ -48,6 +48,12 @@ export LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 export PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
 ```
 
+Status and result URLs must use the configured `PSCHEDULER_URL` origin and base
+path (or be paths relative to it). Configure it for the scheduler that owns the
+task: scheduling tools can select another node from the supplied source or
+destination, but URLs on that node cannot be retrieved unless it is configured.
+Redirects, URL credentials, query strings, and fragments are not accepted.
+
 HTTPS certificate verification is enabled by default for the archive, lookup service, and
 pScheduler clients. To trust a custom CA, set `PERFSONAR_CA_BUNDLE` to the path of a PEM CA
 bundle; it replaces the default CA bundle. Alternatively, HTTPX's `SSL_CERT_FILE` and

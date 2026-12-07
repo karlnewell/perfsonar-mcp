@@ -293,6 +293,10 @@ python -m perfsonar_mcp
 When `PERFSONAR_CA_BUNDLE` is not set, HTTPX also supports `SSL_CERT_FILE` and `SSL_CERT_DIR`
 for configuring its default trust store.
 
+Status and result retrieval is restricted to the `PSCHEDULER_URL` origin and base
+path. Set `PSCHEDULER_URL` to the scheduler that owns the task, even when a
+scheduling tool selects a different node from the supplied source or destination.
+
 ## Configuration Examples
 
 ### Claude Desktop

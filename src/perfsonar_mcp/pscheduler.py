@@ -5,6 +5,7 @@ Client for perfSONAR pScheduler API
 import json
 import logging
 from typing import Any, Dict, List, Optional
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -35,16 +36,78 @@ class PSchedulerClient:
         """
         if not base_url:
             raise ValueError("base_url cannot be empty")
-        if not base_url.startswith(("http://", "https://")):
-            raise ValueError(f"base_url must start with http:// or https://, got: {base_url}")
-
         self.base_url = base_url.rstrip("/")
+        try:
+            parts = urlsplit(self.base_url)
+            self._base = httpx.URL(self.base_url)
+            if (
+                self._base.scheme not in ("http", "https")
+                or not self._base.host
+                or parts.username is not None
+                or parts.password is not None
+                or "?" in self.base_url
+                or "#" in self.base_url
+                or "\\" in self.base_url
+                or any(c.isspace() or ord(c) < 32 for c in self.base_url)
+            ):
+                raise ValueError("Invalid pScheduler base URL")
+        except (ValueError, httpx.InvalidURL) as e:
+            raise ValueError("Invalid pScheduler base URL") from e
         logger.info(f"Initializing PSchedulerClient with base URL: {self.base_url}")
         self.client = httpx.AsyncClient(
             timeout=60.0,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
             verify=tls_verify(),
         )
+
+    def _trusted_url(self, url: str) -> str:
+        """Resolve a pScheduler URL and require the configured origin and base path."""
+        try:
+            if (
+                not url
+                or "\\" in url
+                or "?" in url
+                or "#" in url
+                or any(c.isspace() or ord(c) < 32 for c in url)
+            ):
+                raise ValueError("Invalid pScheduler URL")
+            parts = urlsplit(url)
+            if parts.username is not None or parts.password is not None:
+                raise ValueError("Invalid pScheduler URL")
+            if (
+                not parts.scheme
+                and not parts.netloc
+                and url.startswith("/")
+                and not url.startswith("//")
+            ):
+                url = f"{self.base_url}{url}"
+            target = httpx.URL(url)
+            if (
+                target.scheme not in ("http", "https")
+                or (target.scheme, target.host, target.port)
+                != (self._base.scheme, self._base.host, self._base.port)
+            ):
+                raise ValueError("pScheduler URL is not on the configured origin")
+
+            path = target.raw_path.decode("ascii")
+            while True:
+                decoded = unquote(path)
+                if decoded == path:
+                    break
+                if (
+                    decoded.count("/") != path.count("/")
+                    or any(c in "\\?#" or c.isspace() or ord(c) < 32 for c in decoded)
+                ):
+                    raise ValueError("Invalid pScheduler URL path")
+                path = decoded
+            if any(part in (".", "..") for part in path.split("/")):
+                raise ValueError("Invalid pScheduler URL path")
+            base_path = self._base.path.rstrip("/")
+            if base_path and path != base_path and not path.startswith(f"{base_path}/"):
+                raise ValueError("pScheduler URL is outside the configured base path")
+            return str(target)
+        except (ValueError, httpx.InvalidURL) as e:
+            raise ValueError(f"Invalid or untrusted pScheduler URL: {e}") from e
 
     async def close(self):
         """Close the HTTP client"""
@@ -265,12 +328,9 @@ class PSchedulerClient:
             Run status information
         """
         logger.debug(f"Getting run status: {run_url}")
+        run_url = self._trusted_url(run_url)
         try:
-            # If it's a relative URL, prepend base_url
-            if not run_url.startswith("http"):
-                run_url = f"{self.base_url}{run_url}"
-
-            response = await self.client.get(run_url)
+            response = await self.client.get(run_url, follow_redirects=False)
             response.raise_for_status()
 
             data = response.json()
@@ -297,15 +357,13 @@ class PSchedulerClient:
             Test result or None if not available yet
         """
         logger.debug(f"Getting result for run: {run_url}")
+        run_url = self._trusted_url(run_url)
 
         # If a task URL was provided, resolve it to the most recent run
         if "/tasks/" in run_url and "/runs/" not in run_url:
-            task_url = run_url
-            if not task_url.startswith("http"):
-                task_url = f"{self.base_url}{task_url}"
-            runs_url = f"{task_url}/runs"
+            runs_url = self._trusted_url(f"{run_url}/runs")
             logger.info(f"Fetching runs list from: {runs_url}")
-            response = await self.client.get(runs_url)
+            response = await self.client.get(runs_url, follow_redirects=False)
             if response.status_code == 404:
                 logger.info("No runs found for task yet")
                 return None
@@ -317,7 +375,7 @@ class PSchedulerClient:
                 logger.info("No runs returned for task")
                 return None
             # Use the most recent run
-            run_url = runs[-1]
+            run_url = self._trusted_url(runs[-1])
             logger.info(f"Using run URL: {run_url}")
 
         status = await self.get_run_status(run_url)
@@ -336,14 +394,13 @@ class PSchedulerClient:
 
         # Fallback: try the /result endpoint directly
         result_url = run_url
-        if not result_url.startswith("http"):
-            result_url = f"{self.base_url}{result_url}"
         if not result_url.endswith("/result"):
             result_url = f"{result_url}/result"
+        result_url = self._trusted_url(result_url)
 
         logger.info(f"Fetching result from: {result_url}")
         try:
-            response = await self.client.get(result_url)
+            response = await self.client.get(result_url, follow_redirects=False)
             if response.status_code == 404 or response.status_code == 202:
                 logger.info("Result not available yet")
                 return None
