@@ -239,7 +239,20 @@ mypy src/perfsonar_mcp/
 
 # Run tests
 pytest tests/
+
+# Scan Python code for security issues
+bandit -r src/
 ```
+
+### CI and container releases
+
+GitHub Actions runs the unit tests and a Bandit security scan before building
+the container on branch pushes and pull requests. Pushing a tag beginning with
+`v` (for example, `v1.0.0`) runs both checks and publishes the image as
+`ghcr.io/perfsonar/perfsonar-mcp:v1.0.0` if they pass. The workflow uses
+`GITHUB_TOKEN` with package write permission; package visibility and access
+are managed in GitHub Packages. Bandit findings fail the check. The workflow
+does not update a `latest` tag.
 
 ## 📚 Documentation
 

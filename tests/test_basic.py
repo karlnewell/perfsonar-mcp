@@ -53,7 +53,7 @@ def test_client_creation():
     client = PerfSONARClient(config)
     assert client.base_url == "http://test.perfsonar.net/esmond/perfsonar/archive"
     
-    lookup_client = LookupServiceClient()
+    lookup_client = LookupServiceClient("https://lookup.perfsonar.net/lookup")
     assert lookup_client.base_url == "https://lookup.perfsonar.net/lookup"
     
     pscheduler_client = PSchedulerClient("https://test.perfsonar.net/pscheduler")

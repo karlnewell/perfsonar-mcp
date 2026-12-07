@@ -26,9 +26,8 @@ async def test_fastmcp_tools_registered():
     """Test that all tools are registered"""
     from perfsonar_mcp.fastmcp_server import mcp
     
-    # Get tools dictionary
-    tools_dict = await mcp.get_tools()
-    tool_names = list(tools_dict.keys())
+    tools = await mcp.list_tools()
+    tools_by_name = {tool.name: tool for tool in tools}
     
     # Check that all expected tools are registered
     expected_tools = [
@@ -48,11 +47,11 @@ async def test_fastmcp_tools_registered():
     ]
     
     for tool in expected_tools:
-        assert tool in tool_names, f"Tool {tool} not found in registered tools"
+        assert tool in tools_by_name, f"Tool {tool} not found in registered tools"
     
     # Verify tools have proper metadata
     for tool_name in expected_tools:
-        tool = tools_dict[tool_name]
+        tool = tools_by_name[tool_name]
         assert hasattr(tool, 'fn'), f"Tool {tool_name} missing function"
         assert callable(tool.fn), f"Tool {tool_name} function not callable"
 
@@ -62,18 +61,16 @@ async def test_fastmcp_resources_registered():
     """Test that resources are registered"""
     from perfsonar_mcp.fastmcp_server import mcp
     
-    # Get resources dictionary
-    resources_dict = await mcp.get_resources()
-    resource_uris = list(resources_dict.keys())
+    resources = await mcp.list_resources()
     
     # Check that archive resource is registered
-    assert any("perfsonar://archive" in uri for uri in resource_uris)
+    assert any(str(resource.uri) == "perfsonar://archive" for resource in resources)
     
     # Verify resource has proper metadata
-    for uri, resource in resources_dict.items():
-        if "perfsonar://archive" in uri:
-            assert hasattr(resource, 'fn'), f"Resource {uri} missing function"
-            assert callable(resource.fn), f"Resource {uri} function not callable"
+    for resource in resources:
+        if str(resource.uri) == "perfsonar://archive":
+            assert hasattr(resource, 'fn'), f"Resource {resource.uri} missing function"
+            assert callable(resource.fn), f"Resource {resource.uri} function not callable"
 
 
 def test_fastmcp_main():
