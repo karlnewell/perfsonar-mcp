@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from .tls import tls_verify
 from .types import (
     LatencyTestSpec,
     PSchedulerResult,
@@ -42,7 +43,7 @@ class PSchedulerClient:
         self.client = httpx.AsyncClient(
             timeout=60.0,
             headers={"Accept": "application/json", "Content-Type": "application/json"},
-            verify=False,
+            verify=tls_verify(),
         )
 
     async def close(self):

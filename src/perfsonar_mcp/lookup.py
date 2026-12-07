@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from .tls import tls_verify
 from .types import LookupQueryParams, LookupServiceRecord
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ class LookupServiceClient:
         self.client = httpx.AsyncClient(
             timeout=30.0,
             headers={"Accept": "application/json"},
-            verify=False,
+            verify=tls_verify(),
         )
 
     async def close(self):

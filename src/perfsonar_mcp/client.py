@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from .tls import tls_verify
 from .types import (
     MeasurementDataParams,
     MeasurementMetadata,
@@ -29,7 +30,7 @@ class PerfSONARClient:
             base_url=self.base_url,
             timeout=30.0,
             headers={"Accept": "application/json"},
-            verify=False,
+            verify=tls_verify(),
         )
 
     async def close(self):
