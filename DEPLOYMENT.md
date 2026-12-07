@@ -280,6 +280,11 @@ python -m perfsonar_mcp
 ### Optional
 - `LOOKUP_SERVICE_URL` - Lookup service endpoint (default: https://lookup.perfsonar.net/lookup)
 - `PSCHEDULER_URL` - pScheduler endpoint (default: https://{PERFSONAR_HOST}/pscheduler)
+- `PERFSONAR_CA_BUNDLE` - Path to a PEM CA bundle used instead of the default trust store for all three HTTP clients. The file must be accessible to the process; mount it into containers if necessary.
+- `PERFSONAR_TLS_VERIFY` - Certificate and hostname verification for all three clients (default: `true`). Accepted values are `true`/`false`, `1`/`0`, `yes`/`no`, and `on`/`off`, case-insensitive. Invalid values cause an error. Setting it to `false` ignores `PERFSONAR_CA_BUNDLE` and exposes HTTPS traffic to interception; use only when necessary.
+
+When `PERFSONAR_CA_BUNDLE` is not set, HTTPX also supports `SSL_CERT_FILE` and `SSL_CERT_DIR`
+for configuring its default trust store.
 
 ## Configuration Examples
 

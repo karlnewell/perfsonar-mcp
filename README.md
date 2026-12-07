@@ -48,6 +48,16 @@ export LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 export PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
 ```
 
+HTTPS certificate verification is enabled by default for the archive, lookup service, and
+pScheduler clients. To trust a custom CA, set `PERFSONAR_CA_BUNDLE` to the path of a PEM CA
+bundle; it replaces the default CA bundle. Alternatively, HTTPX's `SSL_CERT_FILE` and
+`SSL_CERT_DIR` environment variables can configure its default trust store.
+
+For exceptional situations only, set `PERFSONAR_TLS_VERIFY=false` to disable certificate
+and hostname verification for all three clients. This makes HTTPS vulnerable to interception
+and ignores `PERFSONAR_CA_BUNDLE`. The default is `true`; accepted values are `true`/`false`,
+`1`/`0`, `yes`/`no`, and `on`/`off` (case-insensitive). Invalid values cause an error.
+
 ## 🏃 Usage
 
 ### Local (stdio transport)
