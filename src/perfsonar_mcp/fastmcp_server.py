@@ -3,14 +3,20 @@ FastMCP wrapper for perfSONAR MCP Server
 Enables web access via SSE and HTTP transports
 """
 
+import hmac
 import json
 import logging
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Any, Optional
 
 from fastmcp import FastMCP
+from fastmcp.server.http import StarletteWithLifespan
+from starlette.datastructures import Headers
+from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 # Configure logging before other imports
 logging.basicConfig(
@@ -72,8 +78,40 @@ async def lifespan(app):
         await pscheduler_client.close()
 
 
+class _BearerAuthMiddleware:
+    def __init__(self, app: ASGIApp, token: bytes) -> None:
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = Headers(scope=scope).getlist("authorization")
+            if len(headers) == 1:
+                scheme, _, credentials = headers[0].encode("latin-1").partition(b" ")
+                if scheme.lower() == b"bearer" and hmac.compare_digest(
+                    credentials.lstrip(b" "), self.token
+                ):
+                    await self.app(scope, receive, send)
+                    return
+            response = Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+class _AuthenticatedFastMCP(FastMCP):
+    def http_app(self, *args: Any, **kwargs: Any) -> StarletteWithLifespan:
+        """Require a bearer token before creating either web transport."""
+        token = os.getenv("PERFSONAR_MCP_AUTH_TOKEN", "")
+        if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+            raise ValueError("PERFSONAR_MCP_AUTH_TOKEN must be set to a valid bearer token")
+        app = super().http_app(*args, **kwargs)
+        app.add_middleware(_BearerAuthMiddleware, token=token.encode("ascii"))
+        return app
+
+
 # Initialize FastMCP server with lifespan
-mcp = FastMCP(
+mcp = _AuthenticatedFastMCP(
     name="perfsonar-mcp",
     instructions="""MCP Server for perfSONAR - Query network measurements, discover testpoints, and schedule tests.
     
