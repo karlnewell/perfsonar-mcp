@@ -27,7 +27,7 @@ logging.basicConfig(
 
 from perfsonar_mcp.client import PerfSONARClient
 from perfsonar_mcp.lookup import LookupServiceClient
-from perfsonar_mcp.pscheduler import PSchedulerClient
+from perfsonar_mcp.pscheduler import PSchedulerClient, parse_allowed_hosts
 from perfsonar_mcp.types import (
     MeasurementDataParams,
     MeasurementQueryParams,
@@ -64,7 +64,9 @@ async def lifespan(app):
     # Initialize clients
     perfsonar_client = PerfSONARClient(PerfSONARConfig(host=perfsonar_host))
     lookup_client = LookupServiceClient(lookup_service_url)
-    pscheduler_client = PSchedulerClient(pscheduler_url)
+    pscheduler_client = PSchedulerClient(
+        pscheduler_url, parse_allowed_hosts(os.getenv("PSCHEDULER_ALLOWED_HOSTS"))
+    )
 
     yield
 
