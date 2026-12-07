@@ -281,6 +281,10 @@ python -m perfsonar_mcp
 - `LOOKUP_SERVICE_URL` - Lookup service endpoint (default: https://lookup.perfsonar.net/lookup)
 - `PSCHEDULER_URL` - pScheduler endpoint (default: https://{PERFSONAR_HOST}/pscheduler)
 
+Status and result retrieval is restricted to this endpoint's origin and base
+path. Set `PSCHEDULER_URL` to the scheduler that owns the task, even when a
+scheduling tool selects a different node from the supplied source or destination.
+
 ## Configuration Examples
 
 ### Claude Desktop
