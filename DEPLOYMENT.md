@@ -27,21 +27,24 @@ pip install -e '.[dev]'
 
 # Set configuration
 export PERFSONAR_HOST=perfsonar.example.com
+export PERFSONAR_MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
 
-# Run with SSE transport (recommended)
-fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport sse --host 0.0.0.0 --port 8000
-
-# Or use the convenience command
-perfsonar-mcp-web
-
-# Access at:
-# - SSE endpoint: http://localhost:8000/sse
-# - Health check: http://localhost:8000/health (if configured)
+# Run Streamable HTTP on loopback
+fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport http --host 127.0.0.1 --port 8000
 ```
+
+Connect to `http://127.0.0.1:8000/mcp`, or use `--transport sse` and connect to
+`http://127.0.0.1:8000/sse`. Clients must send the token in the `Authorization`
+header using the `Bearer` scheme on every request. Missing or invalid credentials return
+`401 Unauthorized`. Never send the token over plain HTTP outside localhost or
+a trusted backend network; use HTTPS for remote clients.
 
 ### Production Web Deployment
 
-For production web deployment, use a process manager like systemd:
+For production web deployment, use a process manager like systemd. Set
+`PERFSONAR_MCP_AUTH_TOKEN` in `/etc/perfsonar-mcp/web.env` and restrict that file
+to root (`chmod 600`). Keep the backend on loopback and use a TLS reverse proxy
+for remote access:
 
 ```bash
 # /etc/systemd/system/perfsonar-mcp-web.service
@@ -55,7 +58,8 @@ User=perfsonar
 WorkingDirectory=/opt/perfsonar-mcp
 Environment="PERFSONAR_HOST=perfsonar.example.com"
 Environment="LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup"
-ExecStart=/usr/local/bin/fastmcp run /opt/perfsonar-mcp/src/perfsonar_mcp/fastmcp_server.py --transport sse --host 0.0.0.0 --port 8000
+EnvironmentFile=/etc/perfsonar-mcp/web.env
+ExecStart=/usr/local/bin/fastmcp run /opt/perfsonar-mcp/src/perfsonar_mcp/fastmcp_server.py --transport http --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5s
 
@@ -73,11 +77,13 @@ sudo systemctl status perfsonar-mcp-web
 
 ### Docker
 
-1. Create `.env` file:
+1. Create a private `.env` file (`chmod 600`), using `openssl rand -hex 32`
+   to generate the token. Do not commit the file:
 ```bash
 PERFSONAR_HOST=perfsonar.example.com
 LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
+PERFSONAR_MCP_AUTH_TOKEN=<generated-token>
 ```
 
 2. Build and run:
@@ -90,6 +96,10 @@ docker-compose up -d
 ```bash
 docker-compose logs -f
 ```
+
+Compose publishes the `/mcp` endpoint on `127.0.0.1:8000` only. When running
+the image without Compose, pass `-e PERFSONAR_MCP_AUTH_TOKEN` from your
+environment and publish on loopback with `-p 127.0.0.1:8000:8000`.
 
 ### Kubernetes with Helm
 
@@ -105,8 +115,16 @@ docker-compose logs -f
 kubectl create namespace perfsonar
 ```
 
-2. **Install with default values:**
+2. **Create the authentication Secret and install with default values:**
+
+   Create `perfsonar-mcp-auth` in the `perfsonar` namespace through your secret
+   manager, with the key `PERFSONAR_MCP_AUTH_TOKEN`. For example, create it from
+   a private file containing only the generated token, without a trailing newline:
+
 ```bash
+kubectl create secret generic perfsonar-mcp-auth --namespace perfsonar \
+  --from-file=PERFSONAR_MCP_AUTH_TOKEN=/path/to/private-token-file
+
 helm install perfsonar-mcp ./helm/perfsonar-mcp \
   --namespace perfsonar \
   --set config.perfsonarHost=perfsonar.example.com
@@ -173,31 +191,18 @@ helm uninstall perfsonar-mcp --namespace perfsonar
 
 #### Accessing the Service
 
-The MCP server uses stdio transport by default. For integration with AI agents:
+The chart deploys Streamable HTTP on a ClusterIP service. Keep the backend
+private, and send the bearer header when connecting:
 
 1. **Port-forward for testing:**
 ```bash
 kubectl port-forward -n perfsonar svc/perfsonar-mcp 8000:8000
 ```
 
-2. **Expose via Ingress** (if using HTTP transport in future):
-```yaml
-# Add to values.yaml
-ingress:
-  enabled: true
-  className: nginx
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-  hosts:
-    - host: perfsonar-mcp.example.com
-      paths:
-        - path: /
-          pathType: Prefix
-  tls:
-    - secretName: perfsonar-mcp-tls
-      hosts:
-        - perfsonar-mcp.example.com
-```
+   Connect your client to `http://127.0.0.1:8000/mcp`.
+
+2. **Expose remotely if needed:** Configure a TLS ingress or reverse proxy
+   separately and make sure it forwards the `Authorization` header.
 
 ### Reverse Proxy (nginx)
 
@@ -217,12 +222,11 @@ server {
     add_header X-Frame-Options DENY;
     add_header X-XSS-Protection "1; mode=block";
 
-    # SSE endpoint
-    location /sse {
+    # Streamable HTTP and legacy SSE, including the SSE message endpoint
+    location ~ ^/(mcp|sse|messages)(/|$) {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Authorization $http_authorization;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -276,10 +280,22 @@ python -m perfsonar_mcp
 
 ### Required
 - `PERFSONAR_HOST` - Your perfSONAR host (e.g., perfsonar.example.com)
+- `PERFSONAR_MCP_AUTH_TOKEN` - Required for HTTP and SSE only. Generate a
+  high-entropy token with `openssl rand -hex 32`. Restart the server after
+  changing it, and update clients to use the new token.
 
 ### Optional
 - `LOOKUP_SERVICE_URL` - Lookup service endpoint (default: https://lookup.perfsonar.net/lookup)
 - `PSCHEDULER_URL` - pScheduler endpoint (default: https://{PERFSONAR_HOST}/pscheduler)
+- `PERFSONAR_CA_BUNDLE` - Path to a PEM CA bundle used instead of the default trust store for all three HTTP clients. The file must be accessible to the process; mount it into containers if necessary.
+- `PERFSONAR_TLS_VERIFY` - Certificate and hostname verification for all three clients (default: `true`). Accepted values are `true`/`false`, `1`/`0`, `yes`/`no`, and `on`/`off`, case-insensitive. Invalid values cause an error. Setting it to `false` ignores `PERFSONAR_CA_BUNDLE` and exposes HTTPS traffic to interception; use only when necessary.
+
+When `PERFSONAR_CA_BUNDLE` is not set, HTTPX also supports `SSL_CERT_FILE` and `SSL_CERT_DIR`
+for configuring its default trust store.
+
+Status and result retrieval is restricted to the `PSCHEDULER_URL` origin and base
+path. Set `PSCHEDULER_URL` to the scheduler that owns the task, even when a
+scheduling tool selects a different node from the supplied source or destination.
 
 ## Configuration Examples
 
@@ -313,8 +329,11 @@ services:
     container_name: perfsonar-mcp
     environment:
       - PERFSONAR_HOST=perfsonar.example.com
+      - PERFSONAR_MCP_AUTH_TOKEN=${PERFSONAR_MCP_AUTH_TOKEN:?Set PERFSONAR_MCP_AUTH_TOKEN}
       - LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
     stdin_open: true
     tty: true
 ```

@@ -19,27 +19,22 @@ For web-accessible deployment:
 
 ```bash
 export PERFSONAR_HOST=perfsonar.example.com
-fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport sse --host 0.0.0.0 --port 8000
+export PERFSONAR_MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport sse --host 127.0.0.1 --port 8000
 ```
 
 The server will be accessible at `http://localhost:8000/sse`
 
-You can test the endpoint with curl:
+Run the following in another shell with the same token exported. The connection
+stays open while SSE events are streamed:
 ```bash
-curl http://localhost:8000/sse
+curl -N -H "$(printf 'Authorization: %s %s' Bearer "$PERFSONAR_MCP_AUTH_TOKEN")" \
+  http://127.0.0.1:8000/sse
 ```
 
-Or connect from any MCP client that supports SSE transport:
-```json
-{
-  "mcpServers": {
-    "perfsonar-web": {
-      "url": "http://localhost:8000/sse",
-      "transport": "sse"
-    }
-  }
-}
-```
+In an MCP client, configure the same `Authorization` header for all SSE
+requests, including messages. Use HTTPS instead of plain HTTP for remote
+connections.
 
 ## Basic Examples
 

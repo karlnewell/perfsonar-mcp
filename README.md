@@ -48,6 +48,22 @@ export LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 export PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
 ```
 
+Status and result URLs must use the configured `PSCHEDULER_URL` origin and base
+path (or be paths relative to it). Configure it for the scheduler that owns the
+task: scheduling tools can select another node from the supplied source or
+destination, but URLs on that node cannot be retrieved unless it is configured.
+Redirects, URL credentials, query strings, and fragments are not accepted.
+
+HTTPS certificate verification is enabled by default for the archive, lookup service, and
+pScheduler clients. To trust a custom CA, set `PERFSONAR_CA_BUNDLE` to the path of a PEM CA
+bundle; it replaces the default CA bundle. Alternatively, HTTPX's `SSL_CERT_FILE` and
+`SSL_CERT_DIR` environment variables can configure its default trust store.
+
+For exceptional situations only, set `PERFSONAR_TLS_VERIFY=false` to disable certificate
+and hostname verification for all three clients. This makes HTTPS vulnerable to interception
+and ignores `PERFSONAR_CA_BUNDLE`. The default is `true`; accepted values are `true`/`false`,
+`1`/`0`, `yes`/`no`, and `on`/`off` (case-insensitive). Invalid values cause an error.
+
 ## 🏃 Usage
 
 ### Local (stdio transport)
@@ -62,34 +78,40 @@ perfsonar-mcp
 
 ### Web Access (SSE/HTTP transport)
 
-FastMCP enables web-accessible MCP server via SSE (Server-Sent Events) or HTTP:
+FastMCP supports SSE (Server-Sent Events) and Streamable HTTP. Both require
+`PERFSONAR_MCP_AUTH_TOKEN` at startup. Send the token in the `Authorization`
+header using the `Bearer` scheme on every request. The stdio server does not
+require a token.
 
 ```bash
-# SSE transport (recommended for web)
 export PERFSONAR_HOST=perfsonar.example.com
-fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport sse --host 0.0.0.0 --port 8000
+export PERFSONAR_MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
 
-# HTTP transport (alternative)
-fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport http --host 0.0.0.0 --port 8000
-
-# Or use the convenience command
-perfsonar-mcp-web
+# Streamable HTTP at http://127.0.0.1:8000/mcp
+fastmcp run src/perfsonar_mcp/fastmcp_server.py --transport http --host 127.0.0.1 --port 8000
 ```
 
-The server will be accessible at:
-- SSE: `http://your-host:8000/sse`
-- HTTP: `http://your-host:8000/mcp/`
+For SSE, use `--transport sse` and connect to `http://127.0.0.1:8000/sse`.
+Keep the token secret and use HTTPS for remote clients. See [Deployment](DEPLOYMENT.md)
+for secret configuration and reverse proxy guidance.
 
 ### Docker
 
 ```bash
+export PERFSONAR_MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
 docker-compose up -d
 ```
 
+Compose publishes Streamable HTTP on `127.0.0.1:8000` only.
+
 ### Kubernetes
+
+Create the `perfsonar-mcp-auth` Secret in the release namespace as shown in the
+[Helm deployment guide](DEPLOYMENT.md#kubernetes-with-helm), then install the chart in that namespace:
 
 ```bash
 helm install perfsonar-mcp ./helm/perfsonar-mcp \
+  --namespace perfsonar \
   --set config.perfsonarHost=perfsonar.example.com
 ```
 
@@ -114,18 +136,8 @@ Add to your `claude_desktop_config.json`:
 }
 ```
 
-For web-based access, use the SSE endpoint:
-
-```json
-{
-  "mcpServers": {
-    "perfsonar-web": {
-      "url": "http://your-server:8000/sse",
-      "transport": "sse"
-    }
-  }
-}
-```
+For web-based access, use an MCP client that can send a custom bearer
+`Authorization` header. See [Examples](EXAMPLES.md#web-server-setup-ssehttp).
 
 ## 🔧 Available Tools (13)
 
@@ -267,4 +279,4 @@ does not update a `latest` tag.
 
 ## 📄 License
 
-MIT
+Licensed under the [Apache License, Version 2.0](LICENSE).
