@@ -454,6 +454,11 @@ class PSchedulerClient:
         logger.info(f"Run status response: {status.model_dump()}")
 
         result = status.result_merged or status.result
+        if status.state == "nonstart":
+            # The run will never have a result; report why instead of "not ready"
+            return PSchedulerResult(
+                succeeded=False, state=status.state, error=status.errors or "The run did not start"
+            )
         if status.state not in ["finished", "failed"]:
             if result:
                 logger.info("Run state not reported as finished, but result is present")
