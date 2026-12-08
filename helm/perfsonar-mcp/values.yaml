@@ -57,6 +57,7 @@ config:
   perfsonarHost: "uct2-net1.mwt2.org"
   lookupServiceUrl: "http://35.223.142.206:8090/lookup"
   pschedulerUrl: "" # Defaults to https://{perfsonarHost}/pscheduler
+  pschedulerAllowedHosts: "" # Comma-separated extra pScheduler hostnames
 
 # Environment variables from configuration and secrets
 env:
@@ -80,3 +81,8 @@ env:
       configMapKeyRef:
         name: perfsonar-mcp-config
         key: pschedulerUrl
+  - name: PSCHEDULER_ALLOWED_HOSTS
+    valueFrom:
+      configMapKeyRef:
+        name: perfsonar-mcp-config
+        key: pschedulerAllowedHosts

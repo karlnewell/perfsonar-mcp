@@ -20,7 +20,7 @@ from mcp.types import (
 
 from .client import PerfSONARClient
 from .lookup import LookupServiceClient
-from .pscheduler import PSchedulerClient
+from .pscheduler import PSchedulerClient, parse_allowed_hosts
 from .types import (
     LookupQueryParams,
     MeasurementDataParams,
@@ -55,7 +55,9 @@ class PerfSONARMCPServer:
             "PSCHEDULER_URL", f"https://{self.perfsonar_host}/pscheduler"
         )
         logger.info(f"Configured pScheduler URL: {self.pscheduler_url}")
-        self.pscheduler_client = PSchedulerClient(self.pscheduler_url)
+        self.pscheduler_client = PSchedulerClient(
+            self.pscheduler_url, parse_allowed_hosts(os.getenv("PSCHEDULER_ALLOWED_HOSTS"))
+        )
 
         self.setup_handlers()
         logger.info("Server initialization complete")

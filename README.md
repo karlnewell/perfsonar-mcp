@@ -46,13 +46,18 @@ Optional:
 ```bash
 export LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 export PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
+export PSCHEDULER_ALLOWED_HOSTS=ps1.example.com,ps2.example.com
 ```
 
-Status and result URLs must use the configured `PSCHEDULER_URL` origin and base
-path (or be paths relative to it). Configure it for the scheduler that owns the
-task: scheduling tools can select another node from the supplied source or
-destination, but URLs on that node cannot be retrieved unless it is configured.
-Redirects, URL credentials, query strings, and fragments are not accepted.
+pScheduler only runs a task submitted to the test's source host, so the
+scheduling tools submit to the supplied source (or destination when no source
+is given) and results are read back from that same host. The server only talks
+to allowed pScheduler hosts: the `PSCHEDULER_URL` host plus the comma-separated
+hostnames in `PSCHEDULER_ALLOWED_HOSTS`. Scheduling on any other host is
+refused, and status and result URLs must be `https://<allowed host>/pscheduler/...`
+(or use the `PSCHEDULER_URL` origin and base path, or be paths relative to it).
+Entries are bare hostnames: no scheme, port, or path. Redirects, URL
+credentials, query strings, and fragments are not accepted.
 
 HTTPS certificate verification is enabled by default for the archive, lookup service, and
 pScheduler clients. To trust a custom CA, set `PERFSONAR_CA_BUNDLE` to the path of a PEM CA

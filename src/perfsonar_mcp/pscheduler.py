@@ -4,7 +4,8 @@ Client for perfSONAR pScheduler API
 
 import json
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -23,16 +24,28 @@ from .types import (
 
 logger = logging.getLogger(__name__)
 
+_HOSTNAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+
+
+def parse_allowed_hosts(value: Optional[str]) -> FrozenSet[str]:
+    """Parse PSCHEDULER_ALLOWED_HOSTS: comma-separated hostnames, nothing else."""
+    hosts = {h.strip().lower() for h in (value or "").split(",")} - {""}
+    for host in hosts:
+        if not _HOSTNAME.fullmatch(host):
+            raise ValueError(f"PSCHEDULER_ALLOWED_HOSTS entry is not a hostname: {host!r}")
+    return frozenset(hosts)
+
 
 class PSchedulerClient:
     """Client for perfSONAR pScheduler API"""
 
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, allowed_hosts: Iterable[str] = ()):
         """
         Initialize pScheduler client
 
         Args:
             base_url: Base URL for pScheduler API (e.g., https://host/pscheduler)
+            allowed_hosts: Other pScheduler hosts tasks may be submitted to and read from
         """
         if not base_url:
             raise ValueError("base_url cannot be empty")
@@ -53,6 +66,7 @@ class PSchedulerClient:
                 raise ValueError("Invalid pScheduler base URL")
         except (ValueError, httpx.InvalidURL) as e:
             raise ValueError("Invalid pScheduler base URL") from e
+        self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts) | {self._base.host}
         logger.info(f"Initializing PSchedulerClient with base URL: {self.base_url}")
         self.client = httpx.AsyncClient(
             timeout=60.0,
@@ -60,8 +74,33 @@ class PSchedulerClient:
             verify=tls_verify(),
         )
 
-    def _trusted_url(self, url: str) -> str:
-        """Resolve a pScheduler URL and require the configured origin and base path."""
+    def _scheduler_url(self, host: str) -> str:
+        """Return the pScheduler URL for a host, which must be an allowed host."""
+        if host.lower() not in self.allowed_hosts:
+            raise ValueError(f"{host!r} is not an allowed pScheduler host")
+        return f"https://{host.lower()}/pscheduler"
+
+    def _is_base_origin(self, target: httpx.URL) -> bool:
+        return (target.scheme, target.host, target.port) == (
+            self._base.scheme,
+            self._base.host,
+            self._base.port,
+        )
+
+    def _scheduler_base(self, trusted_url: str) -> str:
+        """Return the base URL of the scheduler that owns a URL accepted by _trusted_url."""
+        target = httpx.URL(trusted_url)
+        if self._is_base_origin(target):
+            return self.base_url
+        return self._scheduler_url(target.host)
+
+    def _trusted_url(self, url: str, scheduler_base: Optional[str] = None) -> str:
+        """
+        Resolve a pScheduler URL and require an allowed origin and base path.
+
+        Relative paths are resolved against scheduler_base, which defaults to the
+        configured base URL.
+        """
         try:
             if (
                 not url
@@ -80,14 +119,16 @@ class PSchedulerClient:
                 and url.startswith("/")
                 and not url.startswith("//")
             ):
-                url = f"{self.base_url}{url}"
+                url = f"{scheduler_base or self.base_url}{url}"
             target = httpx.URL(url)
-            if (
-                target.scheme not in ("http", "https")
-                or (target.scheme, target.host, target.port)
-                != (self._base.scheme, self._base.host, self._base.port)
-            ):
-                raise ValueError("pScheduler URL is not on the configured origin")
+            on_base = self._is_base_origin(target)
+            on_listed = (
+                target.scheme == "https"
+                and target.port is None
+                and target.host in self.allowed_hosts
+            )
+            if target.scheme not in ("http", "https") or not (on_base or on_listed):
+                raise ValueError("pScheduler URL is not on an allowed origin")
 
             path = target.raw_path.decode("ascii")
             while True:
@@ -102,7 +143,7 @@ class PSchedulerClient:
                 path = decoded
             if any(part in (".", "..") for part in path.split("/")):
                 raise ValueError("Invalid pScheduler URL path")
-            base_path = self._base.path.rstrip("/")
+            base_path = self._base.path.rstrip("/") if on_base else "/pscheduler"
             if base_path and path != base_path and not path.startswith(f"{base_path}/"):
                 raise ValueError("pScheduler URL is outside the configured base path")
             return str(target)
@@ -174,7 +215,7 @@ class PSchedulerClient:
 
         # Determine which node to schedule on (prefer source if available)
         scheduler_node = source or dest
-        scheduler_url = f"https://{scheduler_node}/pscheduler"
+        scheduler_url = self._scheduler_url(scheduler_node)
         logger.info(f"Using pScheduler at: {scheduler_url}")
 
         test_spec = ThroughputTestSpec(source=source, dest=dest, duration=duration)
@@ -220,7 +261,7 @@ class PSchedulerClient:
 
         # Determine which node to schedule on (prefer source if available)
         scheduler_node = source or dest
-        scheduler_url = f"https://{scheduler_node}/pscheduler"
+        scheduler_url = self._scheduler_url(scheduler_node)
         logger.info(f"Using pScheduler at: {scheduler_url}")
 
         test_spec = LatencyTestSpec(
@@ -258,7 +299,7 @@ class PSchedulerClient:
         logger.info(f"Scheduling RTT test to {dest} ({count} pings)")
 
         # For RTT tests, schedule on the destination since it measures from local to dest
-        scheduler_url = f"https://{dest}/pscheduler"
+        scheduler_url = self._scheduler_url(dest)
         logger.info(f"Using pScheduler at: {scheduler_url}")
 
         test_spec = RTTTestSpec(dest=dest, count=count)
@@ -374,8 +415,8 @@ class PSchedulerClient:
             if not runs:
                 logger.info("No runs returned for task")
                 return None
-            # Use the most recent run
-            run_url = self._trusted_url(runs[-1])
+            # Use the most recent run; relative run paths belong to the task's scheduler
+            run_url = self._trusted_url(runs[-1], self._scheduler_base(run_url))
             logger.info(f"Using run URL: {run_url}")
 
         status = await self.get_run_status(run_url)

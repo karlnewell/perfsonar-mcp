@@ -83,6 +83,7 @@ sudo systemctl status perfsonar-mcp-web
 PERFSONAR_HOST=perfsonar.example.com
 LOOKUP_SERVICE_URL=https://lookup.perfsonar.net/lookup
 PSCHEDULER_URL=https://perfsonar.example.com/pscheduler
+PSCHEDULER_ALLOWED_HOSTS=ps1.example.com,ps2.example.com
 PERFSONAR_MCP_AUTH_TOKEN=<generated-token>
 ```
 
@@ -287,15 +288,18 @@ python -m perfsonar_mcp
 ### Optional
 - `LOOKUP_SERVICE_URL` - Lookup service endpoint (default: https://lookup.perfsonar.net/lookup)
 - `PSCHEDULER_URL` - pScheduler endpoint (default: https://{PERFSONAR_HOST}/pscheduler)
+- `PSCHEDULER_ALLOWED_HOSTS` - Comma-separated hostnames of other pScheduler hosts that tasks may be scheduled on and read from (default: none). Entries are bare hostnames: no scheme, port, or path. Set `config.pschedulerAllowedHosts` when deploying with Helm.
 - `PERFSONAR_CA_BUNDLE` - Path to a PEM CA bundle used instead of the default trust store for all three HTTP clients. The file must be accessible to the process; mount it into containers if necessary.
 - `PERFSONAR_TLS_VERIFY` - Certificate and hostname verification for all three clients (default: `true`). Accepted values are `true`/`false`, `1`/`0`, `yes`/`no`, and `on`/`off`, case-insensitive. Invalid values cause an error. Setting it to `false` ignores `PERFSONAR_CA_BUNDLE` and exposes HTTPS traffic to interception; use only when necessary.
 
 When `PERFSONAR_CA_BUNDLE` is not set, HTTPX also supports `SSL_CERT_FILE` and `SSL_CERT_DIR`
 for configuring its default trust store.
 
-Status and result retrieval is restricted to the `PSCHEDULER_URL` origin and base
-path. Set `PSCHEDULER_URL` to the scheduler that owns the task, even when a
-scheduling tool selects a different node from the supplied source or destination.
+Scheduling and status/result retrieval are restricted to allowed pScheduler hosts:
+the `PSCHEDULER_URL` host plus the hosts in `PSCHEDULER_ALLOWED_HOSTS`. pScheduler
+runs a task on the scheduler it was submitted to, so list every host that will be
+used as a test source. Retrieval URLs must be `https://<allowed host>/pscheduler/...`
+or use the `PSCHEDULER_URL` origin and base path, or be paths relative to it.
 
 ## Configuration Examples
 
