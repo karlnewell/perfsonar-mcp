@@ -413,3 +413,25 @@ async def test_created_task_without_a_run_yet_reports_the_task_alone(failure) ->
     assert created.model_dump(by_alias=True, exclude_none=True) == {
         "task": "https://scheduler.example/pscheduler/tasks/task-1"
     }
+
+
+@pytest.mark.asyncio
+async def test_result_of_a_run_that_never_started_is_a_failure_that_says_why() -> None:
+    """Such a run will never have a result, so "not completed yet" would mislead."""
+    errors = "Gave up after too many scheduling conflicts."
+    requests: List[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(200, json={"state": "nonstart", "errors": errors})
+
+    async with mocked_scheduler(handler) as client:
+        result = await client.get_result(RUN_HREF)
+
+    assert result is not None
+    assert result.model_dump(exclude_none=True) == {
+        "succeeded": False,
+        "state": "nonstart",
+        "error": errors,
+    }
+    assert requests == [RUN_HREF]
