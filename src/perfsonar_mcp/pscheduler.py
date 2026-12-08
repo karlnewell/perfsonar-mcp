@@ -80,8 +80,27 @@ class PSchedulerClient:
             raise ValueError(f"{host!r} is not an allowed pScheduler host")
         return f"https://{host.lower()}/pscheduler"
 
-    def _trusted_url(self, url: str) -> str:
-        """Resolve a pScheduler URL and require an allowed origin and base path."""
+    def _is_base_origin(self, target: httpx.URL) -> bool:
+        return (target.scheme, target.host, target.port) == (
+            self._base.scheme,
+            self._base.host,
+            self._base.port,
+        )
+
+    def _scheduler_base(self, trusted_url: str) -> str:
+        """Return the base URL of the scheduler that owns a URL accepted by _trusted_url."""
+        target = httpx.URL(trusted_url)
+        if self._is_base_origin(target):
+            return self.base_url
+        return self._scheduler_url(target.host)
+
+    def _trusted_url(self, url: str, scheduler_base: Optional[str] = None) -> str:
+        """
+        Resolve a pScheduler URL and require an allowed origin and base path.
+
+        Relative paths are resolved against scheduler_base, which defaults to the
+        configured base URL.
+        """
         try:
             if (
                 not url
@@ -100,13 +119,9 @@ class PSchedulerClient:
                 and url.startswith("/")
                 and not url.startswith("//")
             ):
-                url = f"{self.base_url}{url}"
+                url = f"{scheduler_base or self.base_url}{url}"
             target = httpx.URL(url)
-            on_base = (target.scheme, target.host, target.port) == (
-                self._base.scheme,
-                self._base.host,
-                self._base.port,
-            )
+            on_base = self._is_base_origin(target)
             on_listed = (
                 target.scheme == "https"
                 and target.port is None
@@ -400,8 +415,8 @@ class PSchedulerClient:
             if not runs:
                 logger.info("No runs returned for task")
                 return None
-            # Use the most recent run
-            run_url = self._trusted_url(runs[-1])
+            # Use the most recent run; relative run paths belong to the task's scheduler
+            run_url = self._trusted_url(runs[-1], self._scheduler_base(run_url))
             logger.info(f"Using run URL: {run_url}")
 
         status = await self.get_run_status(run_url)

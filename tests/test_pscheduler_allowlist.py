@@ -5,6 +5,7 @@ import pytest
 
 from perfsonar_mcp import fastmcp_server, pscheduler
 from perfsonar_mcp.pscheduler import PSchedulerClient, parse_allowed_hosts
+from perfsonar_mcp.server import PerfSONARMCPServer
 
 BASE = "https://base.example/pscheduler"
 TASK_URL = "https://listed.example/pscheduler/tasks/task-1"
@@ -93,6 +94,30 @@ async def test_result_is_retrieved_from_listed_host(requests) -> None:
     assert [str(r.url) for r in requests] == [f"{TASK_URL}/runs", f"{TASK_URL}/runs/run-1"]
 
 
+@pytest.mark.asyncio
+async def test_relative_run_path_resolves_against_task_scheduler(monkeypatch) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path.endswith("/runs"):
+            return httpx.Response(200, json=["/tasks/task-1/runs/run-1"])
+        return httpx.Response(
+            200, json={"state": "finished", "result": {"succeeded": True, "result": {"v": 1}}}
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        pscheduler.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler)),
+    )
+    client = PSchedulerClient(BASE, allowed_hosts={"listed.example"})
+    result = await client.get_result(TASK_URL)
+    assert result is not None and result.result == {"v": 1}
+    assert seen == [f"{TASK_URL}/runs", f"{TASK_URL}/runs/run-1"]
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -120,3 +145,19 @@ async def test_server_reads_allowlist_from_environment(monkeypatch) -> None:
         assert fastmcp_server.pscheduler_client.allowed_hosts == frozenset(
             {"base.example", "listed.example", "two.example"}
         )
+
+
+@pytest.mark.asyncio
+async def test_stdio_server_reads_allowlist_from_environment(monkeypatch) -> None:
+    monkeypatch.setenv("PERFSONAR_HOST", "base.example")
+    monkeypatch.delenv("PSCHEDULER_URL", raising=False)
+    monkeypatch.setenv("PSCHEDULER_ALLOWED_HOSTS", "listed.example, two.example")
+    # Handler registration depends on the installed mcp version and is not under test.
+    monkeypatch.setattr(PerfSONARMCPServer, "setup_handlers", lambda self: None)
+    server = PerfSONARMCPServer()
+    try:
+        assert server.pscheduler_client.allowed_hosts == frozenset(
+            {"base.example", "listed.example", "two.example"}
+        )
+    finally:
+        await server.pscheduler_client.close()
